@@ -12,9 +12,6 @@ path = "src/lib.rs"
 name = "kodiproxy"
 path = "src/main.rs"
 
-[build-dependencies]
-pkg-config = { workspace = true }
-
 [dependencies]
 axum = { workspace = true }
 async-trait = { workspace = true }

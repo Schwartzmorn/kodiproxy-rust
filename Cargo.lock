@@ -1191,7 +1191,6 @@ dependencies = [
  "md5",
  "mockall",
  "parking_lot",
- "pkg-config",
  "quick-xml",
  "regex",
  "reqwest",

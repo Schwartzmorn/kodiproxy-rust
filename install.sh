@@ -3,18 +3,9 @@
 FILE_REPOSITORY_PATH=/file_repository
 
 LIB_PATH="/usr/lib/kp-rust"
-CUR_DIR=$(dirname $(realpath $0))
-OLD_DIR=$(realpath .)
+CUR_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+BINARY_PATH=${1:-"$CUR_DIR/kodiproxy"}
 SYSTEMD_SERVICE=kodiproxy.service
-
-# Installs the library needed to compile and builds
-function build() {
-    sudo apt-get install build-essential
-    sudo apt-get install libdbus-1-dev
-    sudo apt-get install libcec-dev
-    sudo apt-get install libsqlite3-dev
-    cargo build --release
-}
 
 # Ensure the user kp that is used to run the proxy exists
 function create_user() {
@@ -29,14 +20,41 @@ function create_user() {
     fi
 }
 
-# Copies the useful files to where they're needed
+# Copies the provided binary and settings where they're needed
 function install_lib() {
-    local from=$1
+    local binary=$1
     local to=$2
     echo "Copying files"
     sudo mkdir -p $to
-    sudo cp $from/target/release/kodiproxy $to
-    copy_settings_file "$from/resources/kodiproxy.json" "$to/kodiproxy.json"
+    sudo install -m 755 "$binary" "$to/kodiproxy"
+    copy_settings_file "$to/kodiproxy.json" <<'EOF'
+{
+    "cec": {
+        "cecVersion": "4.0.4"
+    },
+    "file": {
+        "rootPath": "%FILE_REPOSITORY_PATH%"
+    },
+    "jrpc": {
+        "target": "%JRPC_TARGET%"
+    },
+    "logging": {
+        "enabled": true,
+        "level": "WARN"
+    },
+    "receiver": {
+        "desiredInput": "AUXB",
+        "target": "http://%RECEIVER_IP%"
+    },
+    "server": {
+        "host": "[::]:%PORT%"
+    },
+    "vtuner": {
+        "cachePath": "/var/cache/kp/vtuner",
+        "stationsFile": null
+    }
+}
+EOF
     sudo chown -R kp:kp $to
 }
 
@@ -86,14 +104,14 @@ function get_settings() {
     printf "PORT=$PORT\nRECEIVER_IP=$RECEIVER_IP\nJRPC_TARGET=$JRPC_TARGET\n" > $lastInstall
 }
 
-# Copies a file where it's needed, doing some substitutions first
+# Renders a template from stdin with the configured settings
 function copy_settings_file() {
-    cat "$1" | \
-            sed "s;%FILE_REPOSITORY_PATH%;$FILE_REPOSITORY_PATH;g" | \
+    local destination=$1
+    sed "s;%FILE_REPOSITORY_PATH%;$FILE_REPOSITORY_PATH;g" | \
             sed "s;%JRPC_TARGET%;$JRPC_TARGET;g" | \
             sed "s;%RECEIVER_IP%;$RECEIVER_IP;g" | \
             sed "s;%PORT%;$PORT;g" | \
-            sudo tee "$2" > /dev/null
+            sudo tee "$destination" > /dev/null
 }
 
 # Stops the previously installed kodiproxy service
@@ -115,7 +133,20 @@ function stop_systemd_service() {
 # Creates and starts the service so it's run in the background and started automatically
 function install_systemd_service() {
     echo 'Installing systemd service'
-    copy_settings_file "$CUR_DIR/resources/kodiproxy.systemd.service" "/lib/systemd/system/kodiproxy.service"
+    copy_settings_file "/lib/systemd/system/kodiproxy.service" <<'EOF'
+# systemd daemon to run kodi proxy
+[Unit]
+Description=Kodiproxy service
+
+[Service]
+User=kp
+ExecStart=/usr/lib/kp-rust/kodiproxy -c /usr/lib/kp-rust/kodiproxy.json
+ExecStop=curl 'http://localhost:%PORT%/exit'
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
 
     sudo systemctl enable $SYSTEMD_SERVICE
     sudo systemctl start $SYSTEMD_SERVICE
@@ -134,11 +165,16 @@ function setup_vtuner_cache {
 }
 
 # Do all the stuff
-build
+if [[ ! -f $BINARY_PATH ]]; then
+    echo "Error: kodiproxy binary not found: $BINARY_PATH" >&2
+    echo "Place kodiproxy beside this script or pass its path as the first argument." >&2
+    exit 1
+fi
+
 create_user
 setup_file_repo
 setup_vtuner_cache
 get_settings
 stop_systemd_service
-install_lib $CUR_DIR $LIB_PATH
+install_lib "$BINARY_PATH" "$LIB_PATH"
 install_systemd_service
