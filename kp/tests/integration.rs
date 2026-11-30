@@ -16,9 +16,6 @@ impl TestFixture {
         let kodi_mock = futures::executor::block_on(wiremock::MockServer::start());
         let configuration = format!(
             r#"{{
-            "cec": {{
-                "fakeTarget": "{av_url}"
-            }},
             "file": {{
                 "rootPath": "{fp}"
             }},

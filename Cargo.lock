@@ -1186,7 +1186,6 @@ dependencies = [
  "http",
  "hyper",
  "image",
- "libc",
  "log",
  "md5",
  "mockall",

@@ -13,8 +13,6 @@ function create_user() {
     if [[ $? -ne 0 ]]; then
         echo "Creating kp user"
         sudo useradd -M kp
-	# video group is needed to use CEC
-	sudo usermod -a -G video kp
     else
         echo "User kp already exists. Not recreating it"
     fi
@@ -29,9 +27,6 @@ function install_lib() {
     sudo install -m 755 "$binary" "$to/kodiproxy"
     copy_settings_file "$to/kodiproxy.json" <<'EOF'
 {
-    "cec": {
-        "cecVersion": "4.0.4"
-    },
     "file": {
         "rootPath": "%FILE_REPOSITORY_PATH%"
     },

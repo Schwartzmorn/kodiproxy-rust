@@ -101,9 +101,9 @@ impl JRPCSetMute {
 impl crate::handlers::jsonrpc::JsonrpcOverloader for JRPCSetMute {
     async fn handle(
         &self,
-        _parts: hyper::http::request::Parts,
+        parts: hyper::http::request::Parts,
         json_request: crate::handlers::jsonrpc::JRPCQuery,
-        _handler: &crate::handlers::jsonrpc::JsonrpcHandler,
+        handler: &crate::handlers::jsonrpc::JsonrpcHandler,
     ) -> Result<crate::handlers::jsonrpc::JRPCResponse, router::RouterError> {
         let mute = json_request.params().and_then(|value| {
             if let serde_json::Value::Object(params) = value {
@@ -128,6 +128,14 @@ impl crate::handlers::jsonrpc::JsonrpcOverloader for JRPCSetMute {
             },
             _ => None,
         };
+        if result == Some(false) {
+            let query_unmute = crate::handlers::jsonrpc::JRPCQuery::new(
+                String::from("Application.SetMute"),
+                Some(serde_json::json!({"mute": false})),
+                json_request.id(),
+            );
+            let _ = handler.forward_jrpc(parts, query_unmute).await;
+        }
         result
             .map(|mute| {
                 crate::handlers::jsonrpc::JRPCResponse::new(
@@ -281,10 +289,6 @@ mod tests {
         parts
     }
 
-    fn get_jrpc_handler() -> Box<crate::handlers::jsonrpc::JsonrpcHandler> {
-        crate::handlers::jsonrpc::JsonrpcHandler::builder().build()
-    }
-
     #[test(tokio::test)]
     async fn it_sets_volume() {
         let mut mock = crate::avreceiver::MockAVReceiver::new();
@@ -389,10 +393,25 @@ mod tests {
         let mock = std::sync::Arc::new(mock);
         let jrpc = super::JRPCSetMute::new(mock);
 
+        let mock_server: wiremock::MockServer = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::path("/jsonrpc"))
+            .and(wiremock::matchers::body_string(
+                r#"{"jsonrpc":"2.0","method":"Application.SetMute","params":{"mute":false},"id":42}"#,
+            ))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(
+                r#"{"jsonrpc":"2.0","result":true,"id":42}"#,
+            ))
+            .expect(2)
+            .mount(&mock_server)
+            .await;
+        let handler = crate::handlers::jsonrpc::JsonrpcHandler::builder()
+            .with_url(&mock_server.uri())
+            .build();
+
         // mute
         let parts = get_parts();
         let request = get_request("mute", true);
-        let handler = get_jrpc_handler();
 
         let res = jrpc.handle(parts, request, handler.as_ref()).await.unwrap();
         let res = res.result().to_owned().unwrap();
@@ -402,7 +421,6 @@ mod tests {
         // unmute
         let parts = get_parts();
         let request = get_request("mute", false);
-        let handler = get_jrpc_handler();
 
         let res = jrpc.handle(parts, request, handler.as_ref()).await.unwrap();
         let res = res.result().to_owned().unwrap();
@@ -412,7 +430,6 @@ mod tests {
         // unmute
         let parts = get_parts();
         let request = get_request_str("mute", "toggle");
-        let handler = get_jrpc_handler();
 
         let res = jrpc.handle(parts, request, handler.as_ref()).await.unwrap();
         let res = res.result().to_owned().unwrap();
@@ -422,7 +439,6 @@ mod tests {
         // invalid value
         let parts = get_parts();
         let request = get_request_str("invalid", "invalid");
-        let handler = get_jrpc_handler();
 
         let res = jrpc
             .handle(parts, request, handler.as_ref())

@@ -1,14 +1,5 @@
 #[derive(Debug, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CECConfiguration {
-    #[serde(default = "cec_default_version")]
-    pub cec_version: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fake_target: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FileConfiguration {
     #[serde(default = "file_default_root_path")]
     pub root_path: std::path::PathBuf,
@@ -57,8 +48,6 @@ pub struct VtunerConfiguration {
 #[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct ProxyConfiguration {
     #[serde(default)]
-    pub cec: CECConfiguration,
-    #[serde(default)]
     pub file: FileConfiguration,
     #[serde(default)]
     pub jrpc: JRPCConfiguration,
@@ -70,15 +59,6 @@ pub struct ProxyConfiguration {
     pub server: ServerConfiguration,
     #[serde(default)]
     pub vtuner: VtunerConfiguration,
-}
-
-impl std::default::Default for CECConfiguration {
-    fn default() -> Self {
-        CECConfiguration {
-            cec_version: cec_default_version(),
-            fake_target: None,
-        }
-    }
 }
 
 impl std::default::Default for FileConfiguration {
@@ -132,10 +112,6 @@ impl std::default::Default for VtunerConfiguration {
         }
     }
 }
-fn cec_default_version() -> String {
-    String::from("4.0.4")
-}
-
 fn file_default_root_path() -> std::path::PathBuf {
     std::path::PathBuf::from("test/path")
 }

@@ -1,28 +1,51 @@
+import base64
+import json
 import urllib.request
 
 
-def _cec(args):
-    url = 'http://localhost:{port}/cec/{action}'
-    url = url.format(
-        port=args.port, action='power-on' if args.action == 'on' else 'standby')
-    if args.device is not None:
-        url += '?device={}'.format(args.device)
+def _jsonrpc(args, data):
+    url = 'http://localhost:{}/jsonrpc'.format(args.port)
+    headers = {'Content-Type': 'application/json'}
+    if args.username is not None:
+        token = base64.b64encode(
+            '{}:{}'.format(args.username, args.password).encode()).decode('ascii')
+        headers['Authorization'] = 'Basic {}'.format(token)
 
-    request = urllib.request.Request(url, method='GET')
+    request = urllib.request.Request(
+        url,
+        method='POST',
+        data=json.dumps(data).encode(),
+        headers=headers)
 
     response = urllib.request.urlopen(request)
 
     print(response.read())
 
 
+def _display(args):
+    data = {
+        'jsonrpc': '2.0',
+        'method': 'Addons.ExecuteAddon',
+        'params': {
+            'addonid': 'script.cec-control',
+            'params': {'command': args.action}
+        },
+        'id': 1
+    }
+    _jsonrpc(args, data)
+
+
 def _av_receiver(args):
-    url = 'http://localhost:{port}/avreceiver/{action}?{param}={value}'
-    if args.action in ['mute', 'unmute']:
-        url = url.format(port=args.port, action='volume', param='mute',
-                         value='true' if args.action == 'mute' else 'false')
+    if args.action == 'status':
+        url = 'http://localhost:{}/avreceiver/status'.format(args.port)
     else:
-        url = url.format(port=args.port, action='power',
-                         param='power', value=args.action)
+        url = 'http://localhost:{port}/avreceiver/{action}?{param}={value}'
+        if args.action in ['mute', 'unmute']:
+            url = url.format(port=args.port, action='volume', param='mute',
+                             value='true' if args.action == 'mute' else 'false')
+        else:
+            url = url.format(port=args.port, action='power',
+                             param='power', value=args.action)
 
     request = urllib.request.Request(url, method='GET')
 
@@ -32,28 +55,27 @@ def _av_receiver(args):
 
 
 def _kodi(args):
-    url = 'http://localhost:{port}/jsonrpc/'
-
     data = {
         'jsonrpc': '2.0',
         'id': 1
     }
     if args.action in ['mute', 'unmute']:
-        data.update('Application.SetMute', params={
+        data.update(method='Application.SetMute', params={
             'mute': args.action == 'mute'})
     elif args.action in ['volume-decr', 'volume-incr']:
-        data.update('Application.SetVolume', params={
+        data.update(method='Application.SetVolume', params={
             'volume': 'increment' if args.action == 'volume-incr' else 'decrement'})
     elif args.action == 'introspect':
         data.update(method='JSONRPC.Introspect')
     else:
         data.update(method='Application.Quit')
 
-    request = urllib.request.Request(url, method='POST', data=data)
+    _jsonrpc(args, data)
 
-    response = urllib.request.urlopen(request)
 
-    print(response.read())
+def _add_jsonrpc_credentials(parser):
+    parser.add_argument('-u', '--user', '--username', dest='username')
+    parser.add_argument('-P', '--password')
 
 
 if __name__ == '__main__':
@@ -69,19 +91,22 @@ if __name__ == '__main__':
     subparsers.required = True
 
     subparser = subparsers.add_parser('av', help='method for the avreceiver')
-    subparser.add_argument('action', choices=['mute', 'unmute', 'on', 'off'])
+    subparser.add_argument('action', choices=['status', 'mute', 'unmute', 'on', 'off'])
     subparser.set_defaults(func=_av_receiver)
 
-    subparser = subparsers.add_parser('cec', help='method for the cec')
+    subparser = subparsers.add_parser('display', help='switch the display through Kodi')
     subparser.add_argument('action', choices=['on', 'off'])
-    subparser.add_argument('-d', '--device', default=None, type=int,
-                           help='logical address of the CEC device (default: broadcast)')
-    subparser.set_defaults(func=_cec)
+    _add_jsonrpc_credentials(subparser)
+    subparser.set_defaults(func=_display)
 
-    subparser = subparsers.add_parser('kodi', help='method for the cec')
+    subparser = subparsers.add_parser('kodi', help='method for Kodi JSON-RPC')
     subparser.add_argument(
-        'action', choices=['mute', 'unmute', 'volume-decr', 'volume-incr', 'off' 'introspect'])
+        'action', choices=['mute', 'unmute', 'volume-decr', 'volume-incr', 'off', 'introspect'])
+    _add_jsonrpc_credentials(subparser)
     subparser.set_defaults(func=_kodi)
 
     args = parser.parse_args()
+    if 'username' in args:
+        if (args.username is None) != (args.password is None):
+            parser.error('Both --user and --password must be provided together')
     args.func(args)

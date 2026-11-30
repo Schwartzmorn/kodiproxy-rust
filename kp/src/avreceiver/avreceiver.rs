@@ -1,5 +1,10 @@
+use super::AVReceiverStatus;
+
 #[async_trait::async_trait]
 pub trait AVReceiverInterface: Sync + Send {
+    /// Gives the current power, input, volume, and mute status of the receiver
+    async fn get_status(&self) -> AVReceiverStatus;
+
     /// Returns whether the receiver is powered on or not
     async fn is_powered_on(&self) -> bool;
 
@@ -195,7 +200,7 @@ impl AVReceiver {
         }
     }
 
-    async fn get_status(&self) -> Result<Item, router::RouterError> {
+    async fn fetch_status(&self) -> Result<Item, router::RouterError> {
         self.send_command(String::from(CMD_STATUS)).await
     }
 
@@ -204,7 +209,7 @@ impl AVReceiver {
         let _ = self
             .send_command_inner(format!("{}{}", CMD_SOURCE, self.desired_input), false)
             .await;
-        match self.get_status().await {
+        match self.fetch_status().await {
             Ok(res) => res.get_input() == self.desired_input,
             Err(_) => false,
         }
@@ -236,8 +241,25 @@ impl AVReceiver {
 #[cfg_attr(test, mockall::automock)]
 #[async_trait::async_trait]
 impl AVReceiverInterface for AVReceiver {
+    async fn get_status(&self) -> AVReceiverStatus {
+        self.fetch_status()
+            .await
+            .map(|item| AVReceiverStatus {
+                power: item.is_powered_on(),
+                input: item.get_input(),
+                volume: item.get_volume_percent(self),
+                mute: item.is_muted(),
+            })
+            .unwrap_or(AVReceiverStatus {
+                power: false,
+                input: String::new(),
+                volume: 0,
+                mute: false,
+            })
+    }
+
     async fn is_powered_on(&self) -> bool {
-        match self.get_status().await {
+        match self.fetch_status().await {
             Ok(item) => match item.power {
                 Some(power) => power.value == "ON",
                 None => false,
@@ -247,7 +269,7 @@ impl AVReceiverInterface for AVReceiver {
     }
 
     async fn set_power(&self, on: bool) -> bool {
-        let status = self.get_status().await;
+        let status = self.fetch_status().await;
         let (is_powered_on, mut is_input_ok) = status
             .map(|s| (s.is_powered_on(), s.get_input() == self.desired_input))
             .unwrap_or((false, false));
@@ -285,7 +307,7 @@ impl AVReceiverInterface for AVReceiver {
     async fn increment_volume(&self, increment: bool) -> i16 {
         // Setting the volume works better than to use the increment / decrement
         let mut volume = self
-            .get_status()
+            .fetch_status()
             .await
             .map(|item| item.get_volume_db(&self))
             .unwrap_or(self.min_volume);
@@ -300,7 +322,7 @@ impl AVReceiverInterface for AVReceiver {
     }
 
     async fn get_volume(&self) -> (i16, bool) {
-        self.get_status()
+        self.fetch_status()
             .await
             .map(|item| (item.get_volume_percent(&self), item.is_muted()))
             .unwrap_or((0, false))

@@ -1,5 +1,13 @@
 pub use self::avreceiver::AVReceiverInterface;
 
+#[derive(Debug, PartialEq)]
+pub struct AVReceiverStatus {
+    pub power: bool,
+    pub input: String,
+    pub volume: i16,
+    pub mute: bool,
+}
+
 #[allow(clippy::module_inception)]
 mod avreceiver;
 

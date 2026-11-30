@@ -23,7 +23,6 @@ http = "1.5"
 hyper = "1.11"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 lazy_static = "1"
-libc = "0.2.190"
 log = "0.4"
 mockall = "0.15.0"
 parking_lot = "0.12"

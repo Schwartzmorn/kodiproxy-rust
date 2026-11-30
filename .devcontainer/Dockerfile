@@ -15,7 +15,6 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends \
   git \
   ripgrep \
-  libcec-dev \
   libdbus-1-dev \
   && rm -rf /var/lib/apt/lists/*
 

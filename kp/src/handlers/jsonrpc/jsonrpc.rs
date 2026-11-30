@@ -119,6 +119,10 @@ impl JRPCResponse {
     pub fn result(&self) -> &Option<serde_json::Value> {
         &self.result
     }
+
+    pub fn has_error(&self) -> bool {
+        self.error.is_some()
+    }
 }
 
 impl JsonrpcHandlerBuilder {
@@ -180,6 +184,10 @@ impl JsonrpcHandler {
         let mut headers = parts.headers;
         // Headers from another request may have a stale content length.
         headers.remove(http::header::CONTENT_LENGTH);
+        headers.insert(
+            http::header::CONTENT_LENGTH,
+            http::HeaderValue::from_str(&body.len().to_string()).expect("Valid content length"),
+        );
 
         let response = self
             .client
@@ -288,6 +296,8 @@ impl JsonrpcHandler {
                         serde_json::to_string(&response).unwrap(),
                     ))
                     .expect("Cannot fail"));
+            } else {
+                log::debug!("Forwarding method '{}'", json.method());
             }
         }
         // when in doubt, forward
@@ -395,6 +405,35 @@ mod tests {
             r#"{"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found"},"id":1}"#,
             body
         );
+    }
+
+    #[test(tokio::test)]
+    async fn it_forwards_content_length_for_the_forwarded_body() {
+        let mock_server: wiremock::MockServer = wiremock::MockServer::start().await;
+
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .and(wiremock::matchers::header("content-length", "7"))
+            .and(wiremock::matchers::body_string("payload"))
+            .respond_with(wiremock::ResponseTemplate::new(200))
+            .mount(&mock_server)
+            .await;
+
+        let jrpc = crate::handlers::jsonrpc::JsonrpcHandler::builder()
+            .with_url(&mock_server.uri())
+            .build();
+        let request = hyper::Request::builder()
+            .method("POST")
+            .header(http::header::CONTENT_LENGTH, "999")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let (parts, _) = request.into_parts();
+
+        let response = jrpc
+            .forward(parts, hyper::body::Bytes::from_static(b"payload"))
+            .await
+            .unwrap();
+
+        assert_eq!(http::StatusCode::OK, response.status());
     }
 
     #[test(tokio::test)]

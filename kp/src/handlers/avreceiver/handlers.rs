@@ -11,6 +11,7 @@ type AVReceiver = std::sync::Arc<dyn crate::avreceiver::AVReceiverInterface>;
 
 pub fn get_router(receiver: AVReceiver) -> Router {
     Router::new()
+        .route("/status", get(handle_status))
         .route("/volume", get(handle_volume))
         .route("/power", get(handle_power))
         .route_layer(TimeoutLayer::with_status_code(
@@ -18,6 +19,19 @@ pub fn get_router(receiver: AVReceiver) -> Router {
             std::time::Duration::from_secs(10),
         ))
         .with_state(receiver)
+}
+
+async fn handle_status(State(receiver): State<AVReceiver>) -> Response {
+    let status = receiver.get_status().await;
+    Json(serde_json::json!({
+        "data": {
+            "power": status.power,
+            "input": status.input,
+            "volume": status.volume,
+            "mute": status.mute
+        }
+    }))
+    .into_response()
 }
 
 async fn handle_volume(
@@ -115,6 +129,35 @@ async fn handle_power(
 #[cfg(test)]
 mod tests {
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn it_returns_receiver_status() {
+        let mut receiver_mock = crate::avreceiver::MockAVReceiver::new();
+        receiver_mock.expect_get_status().times(1).returning(|| {
+            crate::avreceiver::AVReceiverStatus {
+                power: true,
+                input: String::from("AUXB"),
+                volume: 42,
+                mute: false,
+            }
+        });
+
+        let router = super::get_router(std::sync::Arc::new(receiver_mock));
+        let request = hyper::Request::builder()
+            .uri("/status")
+            .body(axum::body::Body::empty())
+            .unwrap();
+
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(200, response.status());
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"data": {"power": true, "input": "AUXB", "volume": 42, "mute": false}})
+        );
+    }
 
     #[tokio::test]
     async fn it_allows_setting_volume() {

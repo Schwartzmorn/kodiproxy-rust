@@ -21,10 +21,6 @@ RUN dpkg --add-architecture arm64 \
     && mkdir -p /tmp/raspbian-debs /opt/raspbian-sysroot \
     && cd /tmp/raspbian-debs \
     && apt-get download \
-        libcec-dev:arm64 \
-        libcec7:arm64 \
-        libp8-platform2:arm64 \
-        libudev1:arm64 \
         libdbus-1-dev:arm64 \
         libdbus-1-3:arm64 \
         libsystemd-dev:arm64 \
@@ -33,7 +29,6 @@ RUN dpkg --add-architecture arm64 \
         libsqlite3-dev:arm64 \
         libsqlite3-0:arm64 \
     && for package in ./*.deb; do dpkg-deb -x "$package" /opt/raspbian-sysroot; done \
-    && test -e /opt/raspbian-sysroot/usr/lib/aarch64-linux-gnu/libcec.so.7 \
     && rm -rf /tmp/raspbian-debs \
     && rm -rf /var/lib/apt/lists/*
 

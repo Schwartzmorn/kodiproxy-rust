@@ -1,7 +1,4 @@
 {
-  "cec": {
-    "cecVersion": "4.0.4"
-  },
   "file": {
     "rootPath": "%FILE_REPOSITORY_PATH%"
   },

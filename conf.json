@@ -1,8 +1,4 @@
 {
-  "cec": {
-    "cecVersion": "4.0.4",
-    "fakeTarget": "http://localhost:8081"
-  },
   "file": {
     "rootPath": "target/test/path"
   },
